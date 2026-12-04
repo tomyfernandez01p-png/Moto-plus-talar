@@ -26,6 +26,9 @@ const securityHeaders = [
 const nextConfig = {
   reactStrictMode: true,
   images: {
+    // El optimizador de imágenes de Vercel devuelve 402 (cupo agotado) en las fotos nuevas.
+    // Se sirven tal cual, desde /public o desde Supabase Storage.
+    unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "*.supabase.co", pathname: "/storage/v1/object/public/**" },
     ],
