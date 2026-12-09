@@ -444,6 +444,15 @@ export interface Database {
       };
     };
     Functions: {
+      buscar_productos: {
+        Args: { q: string };
+        Returns: {
+          id: string;
+          coincidencias: number;
+          total_terminos: number;
+          puntaje: number;
+        }[];
+      };
       crear_pedido: {
         Args: {
           p_usuario_id: string | null;

@@ -21,6 +21,29 @@ const normalizar = (t: string | null | undefined) =>
   (t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
+ * Búsqueda por texto tolerante (función `buscar_productos` en la base): entiende
+ * palabras sueltas en cualquier orden, tildes, plurales, sinónimos (foco/lámpara,
+ * goma/cubierta, etc.) y errores de tipeo. Devuelve los ids ordenados por
+ * relevancia. Si hay productos que matchean TODAS las palabras se devuelven solo
+ * esos; si no, los más parecidos y `aproximado` en true para avisarlo en pantalla.
+ */
+export async function rankingBusqueda(q: string, maximo = 60) {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("buscar_productos", { q: q.trim() });
+  if (error || !data) {
+    if (error) console.error("rankingBusqueda", error);
+    return { ids: [] as string[], aproximado: false };
+  }
+  const exactos = data.filter((r) => r.coincidencias >= r.total_terminos);
+  if (exactos.length > 0) {
+    return { ids: exactos.slice(0, 300).map((r) => r.id), aproximado: false };
+  }
+  const maxCoinc = Math.max(0, ...data.map((r) => r.coincidencias));
+  const parecidos = data.filter((r) => r.coincidencias === maxCoinc).slice(0, maximo);
+  return { ids: parecidos.map((r) => r.id), aproximado: parecidos.length > 0 };
+}
+
+/**
  * IDs de productos con compatibilidad REAL cargada para la moto elegida.
  * Coincide por `moto_id` (catálogo `motos`) o, si la fila se cargó solo con
  * texto, por marca + modelo normalizados (sin distinguir mayúsculas ni
@@ -76,8 +99,46 @@ export async function buscarProductos(filtros: FiltrosProductos) {
       filtros.anioMoto
     );
     if (idsCompatibles.length === 0) {
-      return { productos: [], total: 0, pagina, porPagina };
+      return { productos: [], total: 0, pagina, porPagina, aproximado: false };
     }
+  }
+
+  // Búsqueda por texto: primero se resuelve el ranking (tolerante a tildes, orden de
+  // palabras, sinónimos y errores de tipeo) y después se aplican los demás filtros.
+  const texto = filtros.q?.trim();
+  if (texto) {
+    const { ids, aproximado } = await rankingBusqueda(texto);
+    if (ids.length === 0) {
+      return { productos: [], total: 0, pagina, porPagina, aproximado: false };
+    }
+    let qt = supabase.from("vista_productos").select("*").eq("activo", true).in("id", ids);
+    if (filtros.categoriaSlug) qt = qt.eq("categoria_slug", filtros.categoriaSlug);
+    if (filtros.marcaSlug) qt = qt.eq("marca_slug", filtros.marcaSlug);
+    if (filtros.destacado) qt = qt.eq("destacado", true);
+    if (filtros.oferta) qt = qt.eq("en_oferta", true);
+    if (filtros.nuevo) qt = qt.eq("es_nuevo", true);
+    if (idsCompatibles) qt = qt.in("id", idsCompatibles);
+    const { data: filas, error: errorTexto } = await qt;
+    if (errorTexto) {
+      console.error("buscarProductos", errorTexto);
+      return { productos: [], total: 0, pagina, porPagina, aproximado: false };
+    }
+    const posicion = new Map(ids.map((id, i) => [id, i]));
+    const lista = [...(filas ?? [])];
+    switch (filtros.orden) {
+      case "precio_asc":
+        lista.sort((a, b) => a.precio_vigente - b.precio_vigente);
+        break;
+      case "precio_desc":
+        lista.sort((a, b) => b.precio_vigente - a.precio_vigente);
+        break;
+      case "novedad":
+        lista.sort((a, b) => (b.fecha_alta ?? "").localeCompare(a.fecha_alta ?? ""));
+        break;
+      default:
+        lista.sort((a, b) => (posicion.get(a.id) ?? 0) - (posicion.get(b.id) ?? 0));
+    }
+    return { productos: lista.slice(desde, hasta + 1), total: lista.length, pagina, porPagina, aproximado };
   }
 
   let query = supabase.from("vista_productos").select("*", { count: "exact" }).eq("activo", true);
@@ -91,12 +152,6 @@ export async function buscarProductos(filtros: FiltrosProductos) {
   // Un solo producto por grupo de variantes (color/diseño) en el catálogo. Si se busca por
   // texto o por moto se muestran las variantes que coinciden, cada una con su propio link.
   if (!filtros.q && !idsCompatibles) query = query.eq("variante_principal", true);
-  if (filtros.q) {
-    const term = filtros.q.trim();
-    query = query.or(
-      `nombre.ilike.%${term}%,codigo.ilike.%${term}%,codigo_alternativo.ilike.%${term}%,descripcion_corta.ilike.%${term}%`
-    );
-  }
 
   switch (filtros.orden) {
     case "precio_asc":
@@ -115,10 +170,10 @@ export async function buscarProductos(filtros: FiltrosProductos) {
   const { data, count, error } = await query.range(desde, hasta);
   if (error) {
     console.error("buscarProductos", error);
-    return { productos: [], total: 0, pagina, porPagina };
+    return { productos: [], total: 0, pagina, porPagina, aproximado: false };
   }
 
-  return { productos: data ?? [], total: count ?? 0, pagina, porPagina };
+  return { productos: data ?? [], total: count ?? 0, pagina, porPagina, aproximado: false };
 }
 
 export async function getProductoPorSlug(slug: string) {
