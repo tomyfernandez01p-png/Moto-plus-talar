@@ -49,6 +49,12 @@ const iconos: Record<string, React.ReactNode> = {
       <path d="M19 11h2v4h-2M7 11v4M11 11v4" />
     </>
   ),
+  camperas: (
+    <>
+      <path d="M9 3 4 6l-1.5 4.5L5 12v9h5V12m5 9h4V12l2.5-1.5L20 6l-5-3" />
+      <path d="M9 3c.6 1.8 1.8 2.7 3 2.7S14.400 4.800 15 3M12 5.7V21" />
+    </>
+  ),
   lamparas: (
     <>
       <circle cx="12" cy="10" r="5.2" />

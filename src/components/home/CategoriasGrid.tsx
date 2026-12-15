@@ -35,6 +35,7 @@ const BAJADAS: Record<string, string> = {
   accesorios: "Para equipar y personalizar tu moto",
   baterias: "Arranque confiable, cero sorpresas",
   lamparas: "Iluminación clara para andar seguro",
+  camperas: "Protección y abrigo para rodar todo el año",
   mecanica: "Service, frenos, eléctrico y más",
 };
 
